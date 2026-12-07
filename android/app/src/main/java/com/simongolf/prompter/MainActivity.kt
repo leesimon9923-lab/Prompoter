@@ -29,6 +29,11 @@ import android.widget.TextView
 const val PREFS = "prompter"
 const val ACCENT = 0xFFFFD43B.toInt()
 const val PANEL = 0xFF1A1C21.toInt()
+const val SPEED_DEF = 10
+const val SIZE_MIN = 14
+const val SIZE_MAX = 48
+const val LAND_SIZE = 20   // 가로: 글이 10줄쯤 보이는 크기
+const val LAND_PH = 88
 
 fun Context.dp(v: Float): Int = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
 
@@ -43,6 +48,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        // 예전 가로 설정(큰 글자, 좁은 창)이 저장돼 있으면 한 번만 새 값으로 바꾼다
+        if (!prefs.getBoolean("more_text_v10", false))
+            prefs.edit().putInt("size_land", LAND_SIZE).putInt("ph_land", LAND_PH).putBoolean("more_text_v10", true).apply()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -148,13 +156,13 @@ class MainActivity : Activity() {
         modeRow.addView(modeBtn("가로 (유튜브)", land, true), LinearLayout.LayoutParams(0, dp(44f), 1f))
         settings.addView(modeRow)
 
-        slider("흐르는 속도", "speed", 1, 20, 6)
+        slider("흐르는 속도", "speed", 1, 20, SPEED_DEF)
         if (land) {
-            slider("글자 크기", "size_land", 20, 48, 26)
-            slider("대본 창 높이", "ph_land", 20, 80, 45, "%")
+            slider("글자 크기", "size_land", SIZE_MIN, SIZE_MAX, LAND_SIZE)
+            slider("대본 창 높이", "ph_land", 20, 100, LAND_PH, "%")
         } else {
-            slider("글자 크기", "size", 20, 48, 30)
-            slider("대본 창 높이", "ph", 20, 60, 34, "%")
+            slider("글자 크기", "size", SIZE_MIN, SIZE_MAX, 30)
+            slider("대본 창 높이", "ph", 20, 90, 34, "%")
         }
 
         val start = Button(this).apply {

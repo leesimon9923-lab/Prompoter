@@ -68,6 +68,7 @@ open class CameraActivity : ComponentActivity() {
     protected open val land = false
     private val sizeKey get() = if (land) "size_land" else "size"
     private val phKey get() = if (land) "ph_land" else "ph"
+    private val dotPx get() = if (land) dp(46f) else dp(56f)
     private var displayListener: DisplayManager.DisplayListener? = null
 
     private lateinit var frame: FrameLayout
@@ -96,6 +97,7 @@ open class CameraActivity : ComponentActivity() {
     private var recStart = 0L
     private var counting = false
     private var textH = 0
+    private var chars = 0
     private var lastTake: File? = null
     private var review: FrameLayout? = null
 
@@ -123,9 +125,9 @@ open class CameraActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        speed = prefs.getInt("speed", 6)
-        sizeSp = prefs.getInt(sizeKey, if (land) 26 else 30)
-        phPct = prefs.getInt(phKey, if (land) 45 else 34)
+        speed = prefs.getInt("speed", SPEED_DEF)
+        sizeSp = prefs.getInt(sizeKey, if (land) LAND_SIZE else 30)
+        phPct = prefs.getInt(phKey, if (land) LAND_PH else 34)
         if (land) {
             // 폰을 반대쪽으로 눕혀도 영상이 거꾸로 저장되지 않게 회전을 따라간다
             val dm = getSystemService(DISPLAY_SERVICE) as DisplayManager
@@ -166,7 +168,7 @@ open class CameraActivity : ComponentActivity() {
         prompter = FrameLayout(this).apply { setBackgroundColor(0x99000000.toInt()); clipChildren = true }
         text = TextView(this).apply {
             setTextColor(Color.WHITE); textSize = sizeSp.toFloat(); setTypeface(typeface, Typeface.BOLD)
-            setLineSpacing(0f, 1.25f); setShadowLayer(6f, 0f, 2f, 0x99000000.toInt())
+            setLineSpacing(0f, if (land) 1.15f else 1.25f); setShadowLayer(6f, 0f, 2f, 0x99000000.toInt())
             setPadding(dp(20f), 0, dp(18f), 0)
             text = buildScript(prefs.getString("script", "") ?: "")
         }
@@ -179,7 +181,7 @@ open class CameraActivity : ComponentActivity() {
             text = "00:00"; setTextColor(Color.WHITE); textSize = 15f; setTypeface(typeface, Typeface.BOLD)
             background = roundBg(0x80000000.toInt(), dp(16f).toFloat()); setPadding(dp(12f), dp(5f), dp(12f), dp(5f))
         }
-        frame.addView(timeView, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.END or Gravity.TOP))
+        frame.addView(timeView, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.END or (if (land) Gravity.BOTTOM else Gravity.TOP)))
 
         countView = TextView(this).apply {
             setTextColor(ACCENT); textSize = 110f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
@@ -204,10 +206,10 @@ open class CameraActivity : ComponentActivity() {
         }
         // 버튼 사이 간격: 세로 줄이면 위쪽, 가로 줄이면 왼쪽
         fun gap(lp: LinearLayout.LayoutParams, first: Boolean = false) = lp.apply {
-            if (!first) { if (land) topMargin = dp(6f) else leftMargin = dp(4f) }
+            if (!first) { if (land) topMargin = dp(5f) else leftMargin = dp(4f) }
         }
         val btnW = if (land) dp(72f) else WRAP_CONTENT
-        val btnH = if (land) dp(40f) else dp(44f)
+        val btnH = if (land) dp(36f) else dp(44f)
 
         val left = LinearLayout(this).apply {
             orientation = if (land) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
@@ -225,19 +227,38 @@ open class CameraActivity : ComponentActivity() {
             setOnClickListener { onRecClick() }
         }
         recDot = View(this).apply { background = GradientDrawable().apply { setColor(0xFFFF3B3B.toInt()); cornerRadius = dp(30f).toFloat() } }
-        recBtn.addView(recDot, FrameLayout.LayoutParams(dp(56f), dp(56f), Gravity.CENTER))
-        bar.addView(recBtn, LinearLayout.LayoutParams(dp(76f), dp(76f)).apply {
+        recBtn.addView(recDot, FrameLayout.LayoutParams(dotPx, dotPx, Gravity.CENTER))
+        val recPx = if (land) dp(64f) else dp(76f)
+        bar.addView(recBtn, LinearLayout.LayoutParams(recPx, recPx).apply {
             if (land) { topMargin = dp(6f); bottomMargin = dp(6f) } else { leftMargin = dp(6f); rightMargin = dp(6f) }
         })
 
+        speedView = TextView(this).apply { setTextColor(ACCENT); textSize = 18f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER }
+        val rowH = if (land) dp(34f) else dp(44f)
+        fun stepper(value: TextView, onStep: (Int) -> Unit) = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(small("－") { onStep(-1) }, LinearLayout.LayoutParams(dp(36f), rowH))
+            addView(value, LinearLayout.LayoutParams(dp(30f), WRAP_CONTENT))
+            addView(small("＋") { onStep(1) }, LinearLayout.LayoutParams(dp(36f), rowH))
+        }
         val right = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = if (land) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             gravity = if (land) Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM else Gravity.CENTER_VERTICAL or Gravity.END
         }
-        right.addView(small("－") { setSpeed(speed - 1) }, LinearLayout.LayoutParams(dp(36f), dp(44f)))
-        speedView = TextView(this).apply { setTextColor(ACCENT); textSize = 18f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER }
-        right.addView(speedView, LinearLayout.LayoutParams(dp(30f), WRAP_CONTENT))
-        right.addView(small("＋") { setSpeed(speed + 1) }, LinearLayout.LayoutParams(dp(36f), dp(44f)))
+        if (land) {
+            // 촬영 화면에서 바로 글자 크기를 바꾼다 (작을수록 글이 많이 보임)
+            fun label(t: String) = TextView(this).apply {
+                text = t; setTextColor(0xFFCFD2D8.toInt()); textSize = 11f; gravity = Gravity.CENTER; includeFontPadding = false
+                setPadding(0, dp(5f), 0, dp(3f))
+            }
+            val sizeView = TextView(this).apply {
+                text = sizeSp.toString(); setTextColor(ACCENT); textSize = 18f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
+            }
+            right.addView(label("글자"))
+            right.addView(stepper(sizeView) { d -> setTextSp(sizeSp + d); sizeView.text = sizeSp.toString() })
+            right.addView(label("속도"))
+        }
+        right.addView(stepper(speedView) { d -> setSpeed(speed + d) })
         bar.addView(right, if (land) LinearLayout.LayoutParams(WRAP_CONTENT, 0, 1f) else LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
 
         if (land) root.addView(bar, FrameLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT, Gravity.END))
@@ -277,15 +298,19 @@ open class CameraActivity : ComponentActivity() {
     private fun layoutPrompter() {
         val ph = frame.height * phPct / 100
         prompter.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, ph, Gravity.TOP)
-        (timeView.layoutParams as FrameLayout.LayoutParams).apply { topMargin = ph + dp(8f); rightMargin = dp(10f) }
+        (timeView.layoutParams as FrameLayout.LayoutParams).apply {
+            if (land) bottomMargin = dp(6f) else topMargin = ph + dp(8f)
+            rightMargin = dp(10f)
+        }
         timeView.requestLayout()
         prompter.post {
             // TextView must be as tall as the whole script (taller than the window) so every line can scroll through
             val w = prompter.width
-            // 가로 화면은 줄이 너무 길면 눈이 좌우로 많이 움직이니까 오른쪽을 비워 줄 길이를 줄인다
-            if (land) text.setPadding(dp(20f), 0, (w * 0.28f).toInt(), 0)
+            if (land) text.setPadding(dp(20f), 0, (w * 0.06f).toInt(), 0)
             text.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
             text.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, text.measuredHeight)
+            // 글자 크기를 바꿔도 읽던 자리를 지킨다
+            if (textH > 0 && textH != text.measuredHeight) y = y * text.measuredHeight / textH
             textH = text.measuredHeight
             val mlp = marker.layoutParams as FrameLayout.LayoutParams
             mlp.topMargin = (lineTop() + text.lineHeight * 0.15f).toInt(); mlp.leftMargin = dp(4f)
@@ -297,17 +322,23 @@ open class CameraActivity : ComponentActivity() {
     private fun buildScript(raw: String): CharSequence {
         val sb = SpannableStringBuilder()
         val pend = mutableListOf<String>()
+        chars = 0
+        var gap = false
         val dirRe = Regex("[(\\[]([^)\\]]*)[)\\]]")
-        raw.replace("\r", "").split(Regex("\n+")).map { it.trim() }.filter { it.isNotEmpty() }.forEach { p ->
+        raw.replace("\r", "").split("\n").map { it.trim() }.forEach { p ->
+            if (p.isEmpty()) { gap = true; return@forEach }
             dirRe.findAll(p).forEach { m -> m.groupValues[1].trim().takeIf { it.isNotEmpty() }?.let { pend.add(it) } }
             val rest = p.replace(dirRe, " ").replace(Regex("\\s+"), " ").trim()
             if (rest.isEmpty()) return@forEach
-            if (sb.isNotEmpty()) {
-                // 줄 사이 빈 줄을 아주 얇게 (예전엔 글자 한 줄만큼 띄워서 화면이 길어졌음)
+            chars += rest.count { it.isLetterOrDigit() }
+            if (sb.isNotEmpty() && !gap) sb.append("\n")
+            else if (sb.isNotEmpty()) {
+                // 문단이 바뀔 때만 얇게 띄운다. 같은 문단은 붙여서 글이 많이 보이게
                 val g = sb.length
                 sb.append("\n​\n")
                 sb.setSpan(RelativeSizeSpan(0.25f), g + 1, g + 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
+            gap = false
             if (pend.isNotEmpty()) {
                 val s = sb.length
                 sb.append("(").append(pend.joinToString(" / ")).append(")\n")
@@ -324,7 +355,8 @@ open class CameraActivity : ComponentActivity() {
     private fun lineTop() = maxOf(dp(12f).toFloat(), prompter.height * 0.14f)
     private fun maxY() = maxOf(0f, (textH - text.lineHeight).toFloat())
     private fun apply() { text.translationY = lineTop() - y }
-    private fun pxPerSec() = speed * text.textSize * 0.09f
+    // 속도는 말하는 글자 수 기준 (10 = 1초에 6글자쯤). 글자 크기나 줄 길이가 바뀌어도 대본이 끝나는 시간은 같다
+    private fun pxPerSec() = if (chars > 0) maxY() * speed * 0.6f / chars else 0f
 
     private val frameCb = object : Choreographer.FrameCallback {
         override fun doFrame(now: Long) {
@@ -343,6 +375,12 @@ open class CameraActivity : ComponentActivity() {
     }
     private fun play() { playing = true; lastNs = 0L; pauseBtn.text = "멈춤"; Choreographer.getInstance().postFrameCallback(frameCb) }
     private fun pause() { playing = false; pauseBtn.text = "재생" }
+    private fun setTextSp(v: Int) {
+        sizeSp = v.coerceIn(SIZE_MIN, SIZE_MAX)
+        prefs.edit().putInt(sizeKey, sizeSp).apply()
+        text.textSize = sizeSp.toFloat()
+        layoutPrompter()
+    }
     private fun setSpeed(v: Int) { speed = v.coerceIn(1, 20); prefs.edit().putInt("speed", speed).apply(); speedView.text = speed.toString() }
 
     // ---------------- camera ----------------
@@ -413,7 +451,7 @@ open class CameraActivity : ComponentActivity() {
                 is VideoRecordEvent.Finalize -> {
                     recording = null
                     (recDot.background as GradientDrawable).cornerRadius = dp(30f).toFloat()
-                    recDot.layoutParams = FrameLayout.LayoutParams(dp(56f), dp(56f), Gravity.CENTER)
+                    recDot.layoutParams = FrameLayout.LayoutParams(dotPx, dotPx, Gravity.CENTER)
                     pause()
                     if (!ev.hasError() || ev.error == VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE) showReview()
                     else { Toast.makeText(this, "녹화 실패: 오류 ${ev.error}", Toast.LENGTH_LONG).show(); lastTake?.delete(); lastTake = null }
