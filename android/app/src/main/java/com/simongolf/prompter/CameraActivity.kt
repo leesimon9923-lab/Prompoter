@@ -92,6 +92,7 @@ open class CameraActivity : ComponentActivity() {
     private var sizeSp = 30
     private var phPct = 34
     private var y = 0f
+    private var tx = 0f // 가로 촬영: 글씨를 가운데에서 옆으로 옮긴 거리 (화면 폭 기준 비율)
     private var playing = false
     private var lastNs = 0L
     private var recStart = 0L
@@ -127,6 +128,7 @@ open class CameraActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         speed = prefs.getInt("speed", SPEED_DEF)
         sizeSp = prefs.getInt(sizeKey, if (land) LAND_SIZE else 30)
+        tx = if (land) prefs.getFloat("tx_land", 0f) else 0f
         phPct = prefs.getInt(phKey, if (land) LAND_PH else 34)
         if (land) {
             // 폰을 반대쪽으로 눕혀도 영상이 거꾸로 저장되지 않게 회전을 따라간다
@@ -170,6 +172,7 @@ open class CameraActivity : ComponentActivity() {
             setTextColor(Color.WHITE); textSize = sizeSp.toFloat(); setTypeface(typeface, Typeface.BOLD)
             setLineSpacing(0f, if (land) 1.15f else 1.25f); setShadowLayer(6f, 0f, 2f, 0x99000000.toInt())
             setPadding(dp(20f), 0, dp(18f), 0)
+            if (land) gravity = Gravity.CENTER_HORIZONTAL
             text = buildScript(prefs.getString("script", "") ?: "")
         }
         prompter.addView(text, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -284,12 +287,28 @@ open class CameraActivity : ComponentActivity() {
         }
 
         // drag to reposition the script
+        // 가로 촬영은 옆으로 밀면 글씨 위치가 옮겨진다
         var dragY0 = 0f; var dragS0 = 0f; var wasPlaying = false
+        var dragX0 = 0f; var dragT0 = 0f; var axis = 0
         prompter.setOnTouchListener { _, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { dragY0 = e.rawY; dragS0 = y; wasPlaying = playing; playing = false }
-                MotionEvent.ACTION_MOVE -> { y = (dragS0 - (e.rawY - dragY0)).coerceIn(0f, maxY()); apply() }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { if (wasPlaying) play() }
+                MotionEvent.ACTION_DOWN -> { dragY0 = e.rawY; dragS0 = y; dragX0 = e.rawX; dragT0 = tx; axis = 0; wasPlaying = playing; playing = false }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - dragX0; val dy = e.rawY - dragY0
+                    if (axis == 0 && maxOf(Math.abs(dx), Math.abs(dy)) > dp(10f))
+                        axis = if (land && Math.abs(dx) > Math.abs(dy) * 1.5f) 2 else 1
+                    if (axis == 1) { y = (dragS0 - dy).coerceIn(0f, maxY()); apply() }
+                    if (axis == 2) {
+                        val w = maxOf(1, prompter.width)
+                        tx = (dragT0 + dx / w).coerceIn(-0.4f, 0.4f)
+                        if (Math.abs(tx) < 0.02f) tx = 0f // 가운데 근처면 딱 가운데에 붙는다
+                        apply()
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (axis == 2) prefs.edit().putFloat("tx_land", tx).apply()
+                    if (wasPlaying) play()
+                }
             }
             true
         }
@@ -305,15 +324,23 @@ open class CameraActivity : ComponentActivity() {
         timeView.requestLayout()
         prompter.post {
             // TextView must be as tall as the whole script (taller than the window) so every line can scroll through
-            val w = prompter.width
-            if (land) text.setPadding(dp(20f), 0, (w * 0.06f).toInt(), 0)
+            // 가로는 화면 가운데에 좁은 기둥으로 모아 눈이 옆으로 덜 움직이게 한다
+            val w = if (land) (prompter.width * 0.72f).toInt() else prompter.width
+            if (land) text.setPadding(dp(6f), 0, dp(6f), 0)
             text.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-            text.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, text.measuredHeight)
+            text.layoutParams = FrameLayout.LayoutParams(w, text.measuredHeight, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
             // 글자 크기를 바꿔도 읽던 자리를 지킨다
             if (textH > 0 && textH != text.measuredHeight) y = y * text.measuredHeight / textH
             textH = text.measuredHeight
             val mlp = marker.layoutParams as FrameLayout.LayoutParams
             mlp.topMargin = (lineTop() + text.lineHeight * 0.15f).toInt(); mlp.leftMargin = dp(4f)
+            if (land) {
+                // 노란 표시는 화면 왼쪽 끝이 아니라 글씨 바로 옆에
+                val l = text.layout
+                var mw = 0f
+                if (l != null) for (i in 0 until l.lineCount) mw = maxOf(mw, l.getLineWidth(i))
+                mlp.leftMargin = maxOf(dp(2f), ((prompter.width - mw) / 2).toInt() - dp(16f))
+            }
             marker.layoutParams = mlp
             apply()
         }
@@ -336,7 +363,7 @@ open class CameraActivity : ComponentActivity() {
                 // 문단이 바뀔 때만 얇게 띄운다. 같은 문단은 붙여서 글이 많이 보이게
                 val g = sb.length
                 sb.append("\n​\n")
-                sb.setSpan(RelativeSizeSpan(0.25f), g + 1, g + 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(RelativeSizeSpan(0.25f), g + 1, g + 3, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             gap = false
             if (pend.isNotEmpty()) {
@@ -352,9 +379,14 @@ open class CameraActivity : ComponentActivity() {
     }
 
     // ---------------- scrolling ----------------
-    private fun lineTop() = maxOf(dp(12f).toFloat(), prompter.height * 0.14f)
+    // 가로는 읽는 줄이 화면 세로 가운데에 오게 한다
+    private fun lineTop() = if (land) frame.height * 0.5f - text.lineHeight * 0.5f else maxOf(dp(12f).toFloat(), prompter.height * 0.14f)
     private fun maxY() = maxOf(0f, (textH - text.lineHeight).toFloat())
-    private fun apply() { text.translationY = lineTop() - y }
+    private fun apply() {
+        text.translationY = lineTop() - y
+        val x = tx * prompter.width
+        text.translationX = x; marker.translationX = x
+    }
     // 속도는 말하는 글자 수 기준 (10 = 1초에 6글자쯤). 글자 크기나 줄 길이가 바뀌어도 대본이 끝나는 시간은 같다
     private fun pxPerSec() = if (chars > 0) maxY() * speed * 0.6f / chars else 0f
 
