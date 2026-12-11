@@ -380,7 +380,7 @@ open class CameraActivity : ComponentActivity() {
 
     // ---------------- scrolling ----------------
     // 가로는 읽는 줄이 화면 세로 가운데에 오게 한다
-    private fun lineTop() = if (land) frame.height * 0.5f - text.lineHeight * 0.5f else maxOf(dp(12f).toFloat(), prompter.height * 0.14f)
+    private fun lineTop() = if (land) minOf(frame.height * 0.5f, prompter.height * 0.6f) - text.lineHeight * 0.5f else maxOf(dp(12f).toFloat(), prompter.height * 0.14f)
     private fun maxY() = maxOf(0f, (textH - text.lineHeight).toFloat())
     private fun apply() {
         text.translationY = lineTop() - y
